@@ -40,5 +40,7 @@ exchange:
     max-users: 1000          # registration closes by itself at this many users
   api:
     orders-per-second: 20    # the most orders and cancels one account may send in a second
+  mothership:
+    fleet-key: ${FLEET_KEY:}   # Mothership sends this to pause bots or save now; with no key set, nobody can
   sim:
     enabled: true

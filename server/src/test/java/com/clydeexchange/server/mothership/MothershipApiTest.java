@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -17,10 +18,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The Mothership Protocol endpoints against a real exchange with the simulator on (its scheduler is
  * running, but the tests only read state the simulator is allowed to change).
  */
-@SpringBootTest(properties = {"exchange.sim.enabled=true", "spring.datasource.url=jdbc:h2:mem:msp;DB_CLOSE_DELAY=-1"})
+@SpringBootTest(properties = {"exchange.sim.enabled=true", "exchange.mothership.fleet-key=" + MothershipApiTest.KEY,
+        "spring.datasource.url=jdbc:h2:mem:msp;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class MothershipApiTest {
+
+    static final String KEY = "a-test-fleet-key";
 
     @Autowired
     private MockMvc mvc;
@@ -49,18 +53,39 @@ class MothershipApiTest {
 
     @Test
     void pausingABotShowsOnTheCrewDeckAndTheNewsWire() throws Exception {
-        mvc.perform(post("/api/mothership/crew/momentum/pause").contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
+        mvc.perform(post("/api/mothership/crew/momentum/pause").header(FleetKey.HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.paused").value(true));
         mvc.perform(get("/api/mothership"))
                 .andExpect(jsonPath("$.crew[?(@.id=='momentum')].state", contains("paused")))
                 .andExpect(jsonPath("$.status.metrics[3].value").value("4/5"));
-        mvc.perform(post("/api/mothership/crew/simulator/pause").contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
+        mvc.perform(post("/api/mothership/crew/simulator/pause").header(FleetKey.HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/mothership")).andExpect(jsonPath("$.status.headline").value("Market simulator paused"));
-        mvc.perform(post("/api/mothership/crew/nobody/pause").contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
+        mvc.perform(post("/api/mothership/crew/nobody/pause").header(FleetKey.HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content("{\"paused\":true}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(post("/api/mothership/crew/maker/run")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/mothership/crew/saver/run")).andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true));
+        mvc.perform(post("/api/mothership/crew/maker/run").header(FleetKey.HEADER, KEY)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/mothership/crew/saver/run").header(FleetKey.HEADER, KEY)).andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true));
+    }
+
+    @Test
+    void ordersWithoutTheFleetKeyAreRefusedAndChangeNothing() throws Exception {
+        String pause = "{\"paused\":true}";
+        mvc.perform(post("/api/mothership/crew/simulator/pause").contentType(MediaType.APPLICATION_JSON).content(pause))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail").value("Orders to the crew come from Mothership"));
+        for (String wrong : new String[] {"", "a-guess", KEY + "x", KEY.substring(1)}) {
+            mvc.perform(post("/api/mothership/crew/simulator/pause").header(FleetKey.HEADER, wrong)
+                    .contentType(MediaType.APPLICATION_JSON).content(pause)).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/api/mothership/crew/saver/run")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/mothership")).andExpect(jsonPath("$.status.metrics[3].value").value("5/5"));
+    }
+
+    @Test
+    void withNoKeySetNobodyCanGiveOrders() {
+        FleetKey unset = new FleetKey(" ");
+        for (String sent : new String[] {null, "", " ", "a-guess"}) {
+            assertThrows(NotFromMothershipException.class, () -> unset.check(sent));
+        }
     }
 
     @Test

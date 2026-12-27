@@ -16,13 +16,16 @@ Everything is saved to a database once a second, so the market can be restarted,
 
 Clyde is one of the Pi's on-demand apps: the Mothership dashboard (port 8500) launches it when you
 want it and puts it back to sleep after 4 hours. It speaks the
-[Mothership Protocol](../dashboard/PROTOCOL.md) (`server/.../mothership/`): the simulator, the five
+Mothership Protocol (`server/.../mothership/`): the simulator, the five
 kinds of bot and the state saver appear on Mothership's Crew deck (pause the momentum traders and
 watch the trends calm down), and the news wire and circuit-breaker halts stream into its Comms feed.
 
 ```bash
 bash deploy/pi-install.sh --sleep   # on the Pi: build it (10-20 min the first time), leave it asleep
 ```
+
+Anyone can read the market's status, but pausing bots or saving now needs a secret: Mothership sends it in an
+`X-Fleet-Key` header, and it must match this app's `FLEET_KEY`. With no key set, nobody can pause anything.
 
 On the Pi it uses port **8503** and memory caps (Java 768 MB, PostgreSQL 256 MB) so the always-on
 apps keep room; see `.env.example`.
@@ -38,7 +41,7 @@ flowchart LR
     end
 
     subgraph server["server/ (Spring Boot)"]
-        REST["REST API<br/>/api/orders, /api/market, /api/candles, /api/accounts"]
+        REST["REST API<br/>/api/orders, /api/market, /api/candles, /api/account"]
         WS["WebSocket<br/>/ws/market"]
         BOTS["Simulator<br/>price model, news, 5 kinds of bot"]
         SVC["ExchangeService<br/>single writer thread<br/>risk check, accounts, circuit breaker"]
@@ -128,7 +131,7 @@ You can watch the market without logging in. To trade, you create an account wit
 
 Each symbol has its own circuit breaker, like the "limit up / limit down" rules on real exchanges. If the price moves **5% or more within 60 seconds**, trading in that symbol is **halted for 15 seconds**: new orders are rejected with a message, cancels are still allowed, and the other symbols carry on. A headline goes on the news feed. The numbers are set in `application.yml` under `exchange.circuit-breaker`.
 
-The check runs on the single writer thread right after each trade, so no order can slip in between the trade that trips the breaker and the halt.
+The check runs on the single writer thread as each order's trades are settled, so no new order can slip in before the halt. The order that trips the breaker does finish matching first, along with any stop orders it sets off.
 
 ---
 

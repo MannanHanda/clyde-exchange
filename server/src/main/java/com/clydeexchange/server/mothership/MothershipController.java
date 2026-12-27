@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,8 +29,8 @@ import java.util.Map;
 /**
  * The Mothership Protocol (MSP/1, see the Pi hub's PROTOCOL.md): lets the Raspberry Pi's Mothership
  * dashboard show the market's status, list the bots and the saver as its crew, pause or restart them,
- * and stream the news wire (headlines and halts) into its Comms feed. Read-only apart from pausing bots
- * and saving now, so it needs no login, like the rest of the market data API.
+ * and stream the news wire (headlines and halts) into its Comms feed. Reading needs no login, like the rest
+ * of the market data API. Orders to the crew (pause, run) need the fleet key: see FleetKey.
  */
 @RestController
 @RequestMapping("/api/mothership")
@@ -40,14 +41,16 @@ public class MothershipController {
     private final ExchangeService exchange;
     private final NewsFeed news;
     private final CrewLedger ledger;
+    private final FleetKey fleetKey;
     private final ObjectProvider<SimulatorRunner> runner;
     private final ObjectProvider<StateSaver> saver;
 
-    public MothershipController(ExchangeService exchange, NewsFeed news, CrewLedger ledger,
+    public MothershipController(ExchangeService exchange, NewsFeed news, CrewLedger ledger, FleetKey fleetKey,
                                 ObjectProvider<SimulatorRunner> runner, ObjectProvider<StateSaver> saver) {
         this.exchange = exchange;
         this.news = news;
         this.ledger = ledger;
+        this.fleetKey = fleetKey;
         this.runner = runner;
         this.saver = saver;
     }
@@ -94,7 +97,9 @@ public class MothershipController {
     }
 
     @PostMapping("/crew/{id}/run")
-    public Map<String, Object> run(@PathVariable String id) {
+    public Map<String, Object> run(@PathVariable String id,
+                                   @RequestHeader(name = FleetKey.HEADER, required = false) String key) {
+        fleetKey.check(key);
         if (id.equals("saver")) {
             StateSaver s = saver.getIfAvailable();
             if (s == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No saver running");
@@ -108,7 +113,9 @@ public class MothershipController {
     }
 
     @PostMapping("/crew/{id}/pause")
-    public Map<String, Object> pause(@PathVariable String id, @RequestBody PauseRequest body) {
+    public Map<String, Object> pause(@PathVariable String id, @RequestBody PauseRequest body,
+                                     @RequestHeader(name = FleetKey.HEADER, required = false) String key) {
+        fleetKey.check(key);
         SimulatorRunner sim = runner.getIfAvailable();
         if (sim == null || !(id.equals("simulator") || Simulator.PERSONAS.containsKey(id))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such crew member");
