@@ -22,6 +22,9 @@ public class SimulatorRunner {
     private static final Logger log = LoggerFactory.getLogger(SimulatorRunner.class);
 
     private final Simulator simulator;
+    private volatile boolean paused;
+    private final java.util.concurrent.atomic.AtomicLong ticks = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong failures = new java.util.concurrent.atomic.AtomicLong();
 
     public SimulatorRunner(ExchangeService exchange, NewsFeed newsFeed) {
         this.simulator = new Simulator(exchange, new Random(), headline -> newsFeed.publish(
@@ -31,10 +34,31 @@ public class SimulatorRunner {
 
     @Scheduled(fixedRate = 250)
     public void tick() {
+        if (paused) return;
+        ticks.incrementAndGet();
         try {
             simulator.tick();
         } catch (RuntimeException e) {
+            failures.incrementAndGet();
             log.warn("Simulator tick failed", e);   // keep the market running if one tick goes wrong
         }
+    }
+
+    public Simulator simulator() {
+        return simulator;
+    }
+
+    /** Freeze the whole simulated market: no price moves, no news, no bot orders. People can still trade. */
+    public void setPaused(boolean pause) {
+        paused = pause;
+    }
+
+    public boolean isPaused() {
+        return paused;
+    }
+
+    /** {ticks, failed ticks} since the last call. */
+    public long[] drainTicks() {
+        return new long[]{ticks.getAndSet(0), failures.getAndSet(0)};
     }
 }

@@ -40,6 +40,8 @@ public class StateSaver {
     private final Deque<ExchangeStore.Snapshot> waiting = new ArrayDeque<>();
     private final List<NewsFeed.Item> waitingNews = new ArrayList<>();
     private boolean failing;
+    private final java.util.concurrent.atomic.AtomicLong saves = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong failedSaves = new java.util.concurrent.atomic.AtomicLong();
 
     public StateSaver(ExchangeService exchange, NewsFeed newsFeed, JdbcExchangeStore store, JdbcNewsStore newsStore) {
         this.exchange = exchange;
@@ -64,7 +66,9 @@ public class StateSaver {
             }
             if (failing) log.info("The database is back: everything that was waiting has been saved");
             failing = false;
+            saves.incrementAndGet();
         } catch (RuntimeException e) {
+            failedSaves.incrementAndGet();
             if (!failing) log.error("Could not save to the database. Trading carries on; will keep retrying", e);
             failing = true;
             if (waiting.size() > MAX_WAITING) {
@@ -72,6 +76,16 @@ public class StateSaver {
                 log.error("The database has been unreachable for too long: the oldest unsaved changes were dropped");
             }
         }
+    }
+
+    /** True while the database can't be reached (trading carries on, changes wait in memory). */
+    public synchronized boolean isFailing() {
+        return failing;
+    }
+
+    /** {saves, failed saves} since the last call. */
+    public long[] drainCounts() {
+        return new long[]{saves.getAndSet(0), failedSaves.getAndSet(0)};
     }
 
     /** Old rows the exchange will never read again are deleted, so the database does not grow for ever. */

@@ -2,6 +2,7 @@ package com.clydeexchange.server.api;
 
 import com.clydeexchange.server.auth.NotLoggedInException;
 import com.clydeexchange.server.auth.TooManyRequestsException;
+import com.clydeexchange.server.mothership.NotFromMothershipException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -20,6 +21,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(NotLoggedInException.class)
     public ProblemDetail notLoggedIn(NotLoggedInException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+    }
+
+    @ExceptionHandler(NotFromMothershipException.class)
+    public ProblemDetail notFromMothership(NotFromMothershipException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 
     @ExceptionHandler(TooManyRequestsException.class)
