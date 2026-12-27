@@ -12,6 +12,23 @@ Everything is saved to a database once a second, so the market can be restarted,
 
 ---
 
+## On the Raspberry Pi (Mothership fleet)
+
+Clyde is one of the Pi's on-demand apps: the Mothership dashboard (port 8500) launches it when you
+want it and puts it back to sleep after 4 hours. It speaks the
+[Mothership Protocol](../dashboard/PROTOCOL.md) (`server/.../mothership/`): the simulator, the five
+kinds of bot and the state saver appear on Mothership's Crew deck (pause the momentum traders and
+watch the trends calm down), and the news wire and circuit-breaker halts stream into its Comms feed.
+
+```bash
+bash deploy/pi-install.sh --sleep   # on the Pi: build it (10-20 min the first time), leave it asleep
+```
+
+On the Pi it uses port **8503** and memory caps (Java 768 MB, PostgreSQL 256 MB) so the always-on
+apps keep room; see `.env.example`.
+
+---
+
 ## Architecture
 
 ```mermaid

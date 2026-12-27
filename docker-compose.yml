@@ -16,6 +16,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    mem_limit: ${CLYDE_DB_MEM:-512m}   # keep a small server (a Raspberry Pi) usable for its other apps
 
   exchange:
     build: .
@@ -28,7 +29,8 @@ services:
       SPRING_DATASOURCE_USERNAME: clyde
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-clyde}
     ports:
-      - "8080:8080"
+      - "${CLYDE_BIND:-0.0.0.0}:${CLYDE_PORT:-8080}:8080"   # the Pi fleet uses 8503 (see .env.example)
+    mem_limit: ${CLYDE_MEM:-1g}   # Java takes 75% of this (Dockerfile), not 75% of the whole machine
     stop_grace_period: 20s   # time for the final save when the container is stopped
 
 volumes:
