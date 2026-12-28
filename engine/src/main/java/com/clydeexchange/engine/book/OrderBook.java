@@ -10,7 +10,7 @@ import java.util.*;
 public class OrderBook {
     private final TreeMap<Long, PriceLevel> bids;
     private final TreeMap<Long, PriceLevel> asks;
-    private final Map<Long, Order> ordersById = new HashMap<>();
+    private final Map<Long, PriceLevel.Node> ordersById = new HashMap<>();   // each order's place in its queue
     private final Map<Long, StopOrder> stops = new LinkedHashMap<>();   // oldest first
     private long lastTradePrice;                                        // 0 until the first trade
 
@@ -33,8 +33,8 @@ public class OrderBook {
 
     void rest(Order order) {
         TreeMap<Long, PriceLevel> side = (order.getSide() == Side.BUY) ? bids : asks;
-        side.computeIfAbsent(order.getPrice(), PriceLevel::new).add(order);
-        ordersById.put(order.getId(), order);
+        PriceLevel.Node node = side.computeIfAbsent(order.getPrice(), PriceLevel::new).add(order);
+        ordersById.put(order.getId(), node);
     }
 
     PriceLevel bestBid() {
@@ -165,24 +165,26 @@ public class OrderBook {
 
     boolean cancel(long orderId) {
         if (stops.remove(orderId) != null) return true;
-        Order order = ordersById.remove(orderId);
-        if (order == null) return false; // unknown, already filled, or already cancelled
+        PriceLevel.Node node = ordersById.remove(orderId);
+        if (node == null) return false; // unknown, already filled, or already cancelled
 
+        Order order = node.order;
         TreeMap<Long, PriceLevel> side = (order.getSide() == Side.BUY) ? bids : asks;
         PriceLevel level = side.get(order.getPrice());
-        level.remove(order);
+        level.remove(node);
         if (level.isEmpty()) side.remove(order.getPrice());
         return true;
     }
 
     /** The resting order with this id, or null if it is unknown, filled or cancelled. */
     Order find(long orderId) {
-        return ordersById.get(orderId);
+        PriceLevel.Node node = ordersById.get(orderId);
+        return (node == null) ? null : node.order;
     }
 
     /** The open order with this id (resting on the book, or a waiting stop), or null. */
     OpenOrder openOrder(long orderId) {
-        Order order = ordersById.get(orderId);
+        Order order = find(orderId);
         if (order != null) return view(order);
         StopOrder stop = stops.get(orderId);
         return (stop == null) ? null : view(stop);
@@ -191,7 +193,7 @@ public class OrderBook {
     /** Everything still open in this book: resting orders and waiting stops, in no particular order. */
     List<OpenOrder> openOrders() {
         List<OpenOrder> open = new ArrayList<>();
-        for (Order order : ordersById.values()) open.add(view(order));
+        for (PriceLevel.Node node : ordersById.values()) open.add(view(node.order));
         for (StopOrder stop : stops.values()) open.add(view(stop));
         return open;
     }

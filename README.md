@@ -90,14 +90,43 @@ flowchart LR
 | What | Choice | Why |
 |---|---|---|
 | Prices | `long` in ticks (£101.25 → `10125`) | `double` can't represent values like 0.1 exactly, so equality checks on prices would break. Real exchanges use integer ticks. |
-| Orders at one price | `ArrayDeque<Order>` inside `PriceLevel` | Gives FIFO order for free, so arrival order *is* the time priority. |
+| Orders at one price | doubly linked list inside `PriceLevel` | New orders join at the back and trades happen at the front, so arrival order *is* the time priority. An order can also leave from the middle in O(1), without a search. |
 | Total quantity at a price | cached `totalQty` field | Quantity at a price can be read instantly, in O(1). Every fill goes through `PriceLevel`, so the cached total can't drift out of date. |
 | Price levels | `TreeMap<Long, PriceLevel>`; bids use `Comparator.reverseOrder()` | Kept sorted, so the best price is always the first entry, in O(log n). |
-| Cancel lookup | `HashMap<orderId, Order>` | O(1) lookup by id. |
+| Cancel lookup | `HashMap<orderId, Node>` | O(1) lookup by id, straight to the order's place in its queue. |
 
 **Alternatives considered**
+- `ArrayDeque<Order>` for the orders at one price: this was the first version. It is just as fast for matching, but a cancel has to search the queue ([measured below](#performance)).
 - `PriorityQueue<Order>`: no grouping by price level, cancels are O(n), and ties need a separate comparator.
 - An array indexed by price tick: O(1) for everything, and the approach high-frequency engines use, but it needs a fixed price range.
+
+## Performance
+
+Measured with [JMH](https://github.com/openjdk/jmh), Java's standard benchmarking tool, before and after replacing the `ArrayDeque` at each price with a linked list. The code is in `benchmarks/`.
+
+**Cancel one order and add a new one**, with this many orders waiting at the same price (lower is better):
+
+| Orders at the price | `ArrayDeque` | Linked list | |
+|---|---|---|---|
+| 10 | 70 ns | 43 ns | 1.6× faster |
+| 100 | 101 ns | 41 ns | 2.4× faster |
+| 1,000 | 193 ns | 51 ns | 3.8× faster |
+| 10,000 | 1,353 ns | 103 ns | **13× faster** |
+
+The `ArrayDeque` had to search the queue for the order, so cancels slowed down as the queue grew. The linked list goes straight to it. It still takes longer at 10,000, most likely because that many orders no longer fit in the processor's fastest memory.
+
+**Everything else:**
+
+| Test | `ArrayDeque` | Linked list | |
+|---|---|---|---|
+| Matching only, time per order: one waits, one trades with the front | 37 ns | 36 ns | no real change |
+| Matching only, time per order: one market order takes 10 others | 48 ns | 46 ns | no real change |
+| Mixed messages, about 1,000 orders open | 10.1 million/s | 12.5 million/s | 24% more |
+| Mixed messages, about 10,000 orders open | 7.1 million/s | 9.2 million/s | 29% more |
+
+The mixed test replays the same 100,000 messages every time (53-58% limit orders, 10% market orders, 32-36% cancels). It also checks that every trade is identical, and both versions made exactly the same trades.
+
+**What these numbers are not:** they time the engine alone, on one thread. The network, the risk checks and the database are not included, so the whole exchange handles far fewer orders than this. Each figure is the average of two runs, with the two versions alternated, on a Ryzen AI 9 365 laptop (Windows 11, Java 21, 28 December 2026). Runs of the same version differed by up to about 12%.
 
 ## Accounts and paper trading
 
@@ -323,7 +352,7 @@ Dockerfile, docker-compose.yml   the exchange and PostgreSQL as containers (see 
 | Part | State |
 |---|---|
 | `Order`: fill logic with overfill/negative guards | ✅ done, tested |
-| `PriceLevel`: FIFO queue + cached total | ✅ done, tested |
+| `PriceLevel`: FIFO queue (linked list) + cached total | ✅ done, tested |
 | `OrderBook`: bids/asks, limit-order matching | ✅ done, tested |
 | Market orders, cancels, `MatchingEngine` (validation, ids, one book per symbol) | ✅ done, tested |
 | REST API + single-writer `ExchangeService` (incl. 8-thread concurrency test) | ✅ done, tested |
@@ -342,6 +371,7 @@ Dockerfile, docker-compose.yml   the exchange and PostgreSQL as containers (see 
 | Dockerfile and docker-compose (exchange + PostgreSQL) | ✅ done, built and run, upgrade from the previous version tested |
 | Login (BCrypt passwords, hashed sessions in an HttpOnly cookie), API keys, rate limits | ✅ done, tested on H2 and PostgreSQL, verified in browser |
 | Leaderboard, and an example Python bot that trades with an API key | ✅ done, tested, bot run against a live server |
+| JMH benchmarks, and constant-time removal from a price's queue | ✅ done, measured before and after |
 
 ## Known limitations
 
@@ -354,10 +384,8 @@ Dockerfile, docker-compose.yml   the exchange and PostgreSQL as containers (see 
 - Trading simply resumes after a halt. Real exchanges reopen with an auction.
 - A trader can't place a buy stop without a limit price, and there are no linked orders (such as "one cancels the other").
 - The market never closes: a trading day is simply a UTC calendar day, with no opening or closing auction.
-- Cancelling an order is O(k) in the number of orders at its price level.
 
 ## Roadmap
 
 - **Kafka:** turn orders and engine events into topics. The engine is deterministic, so replaying the order log rebuilds the exact same book.
-- **JMH benchmarks:** measure matching throughput and latency, and compare `ArrayDeque` against a linked list for fast cancels.
 - **LMAX Disruptor:** replace the single-writer queue with a ring buffer, and measure the difference.
