@@ -69,7 +69,7 @@ flowchart LR
 
 ### Why it's split this way
 
-- **The `engine` module has no dependencies at all**, apart from JUnit for tests. Only the `server` module depends on Spring. The matching logic is pure Java. Given the same inputs, it always produces the same outputs. That makes it easy to test, and it can later be benchmarked or placed behind a message queue without changing it.
+- **The `engine` module has no dependencies at all**, apart from JUnit for tests. Only the `server` module depends on Spring. The matching logic is pure Java. Given the same inputs, it always produces the same outputs. That makes it easy to test and to benchmark, and it can later be placed behind a message queue without changing it.
 - **Single writer.** Only one thread ever touches the order book. REST requests and bots hand their orders to `ExchangeService`, which processes them one at a time. This avoids locks and race conditions completely. The approach is a small version of the "single writer principle" used in the LMAX exchange architecture.
 
 ---
@@ -166,6 +166,14 @@ You need JDK 21 and Node 22+. Maven is not required, because the project include
 ./mvnw install -DskipTests && ./mvnw -pl server spring-boot:run   # 1. exchange + bots on :8080
 
 cd web && npm install && npm run dev                              # 2. dashboard on http://localhost:5173
+```
+
+To run the speed tests (close other programs first, and plug a laptop in):
+
+```bash
+./mvnw -Pbench -DskipTests package
+java -jar benchmarks/target/benchmarks.jar                   # everything
+java -jar benchmarks/target/benchmarks.jar CancelBenchmark   # just one
 ```
 
 Or, with Docker, the exchange, the dashboard and a PostgreSQL database in one command:
@@ -275,6 +283,7 @@ Connect to `ws://localhost:8080/ws/market` to receive, at most every 200 ms:
 engine/   matching engine (plain Java)
   model/    Order, Side, OrderType, Trade
   book/     PriceLevel, OrderBook, MatchingEngine, BookSnapshot, OpenOrder
+benchmarks/  JMH speed tests for the engine; only built with -Pbench
 server/   Spring Boot application
   service/  ExchangeService (single writer, risk check, settlement), CircuitBreaker, Instrument, MarketSummary, TradeRecord,
             Candle, CandleSeries, ExchangeStore (what the service needs from a database)

@@ -17,7 +17,7 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Build and run all tests
-        run: ./mvnw -B verify
+        run: ./mvnw -B -Pbench verify   # -Pbench also compiles the benchmarks, but doesn't run them
 
   dashboard:
     name: Dashboard build
