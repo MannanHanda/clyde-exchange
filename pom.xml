@@ -27,4 +27,14 @@
         <module>engine</module>
         <module>server</module>
     </modules>
+
+    <!-- Speed tests, only built when asked for (mvnw -Pbench ...), so the Docker image doesn't need them -->
+    <profiles>
+        <profile>
+            <id>bench</id>
+            <modules>
+                <module>benchmarks</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>
